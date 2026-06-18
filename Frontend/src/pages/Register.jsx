@@ -1,6 +1,8 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import api from "../api";
+import { useAuth } from "../context/AuthContext";
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -11,10 +13,9 @@ const Register = () => {
     phone: "",
     dob: "",
   });
-  const [emailSent, setEmailSent] = useState(false);
-  const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -22,12 +23,16 @@ const Register = () => {
   };
 
   const validateForm = () => {
-    if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match");
+    if (formData.password.length < 6) {
+      setError("Password must be at least 6 characters.");
       return false;
     }
-    if (!/^\d{10}$/.test(formData.phone)) {
-      setError("Invalid phone number (10 digits required)");
+    if (formData.password !== formData.confirmPassword) {
+      setError("Passwords do not match.");
+      return false;
+    }
+    if (formData.phone && !/^\d{10}$/.test(formData.phone)) {
+      setError("Phone number must contain 10 digits.");
       return false;
     }
     return true;
@@ -40,132 +45,78 @@ const Register = () => {
 
     setIsLoading(true);
     try {
-      const response = await fetch("http://localhost:4000/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.msg || "Registration failed");
-
-      setEmailSent(true);
+      const response = await api.post("/api/auth/register", formData);
+      login(response.data.token, response.data.user);
+      navigate("/");
     } catch (error) {
-      setError(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleOtpVerification = async () => {
-    if (!otp) {
-      setError("Please enter OTP");
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const response = await fetch("http://localhost:4000/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: formData.email, otp }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.msg || "Invalid OTP");
-
-      navigate("/login", { state: { registrationSuccess: true } });
-    } catch (error) {
-      setError(error.message);
+      setError(error.response?.data?.msg || "Registration failed");
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <motion.div
-      className="min-h-screen flex flex-col justify-center items-center bg-gradient-to-br from-blue-500 to-purple-500 p-6"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.6 }}
-    >
-      <motion.div
-        className="w-full max-w-md bg-white p-8 rounded-2xl shadow-lg"
-        initial={{ y: -20, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 120 }}
-      >
-        <h2 className="text-3xl font-bold text-gray-900 text-center">
-          {emailSent ? "Verify Your Email" : "Create New Account"}
-        </h2>
+    <main className="min-h-screen bg-slate-50 px-4 pt-32 pb-16">
+      <section className="mx-auto grid max-w-5xl grid-cols-1 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm md:grid-cols-[1fr_0.9fr]">
+        <motion.div className="p-8 md:p-10" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+          <h1 className="text-3xl font-extrabold text-gray-950">Create Account</h1>
+          <p className="mt-2 text-gray-600">Save your interview feedback, scores, and progress history.</p>
 
-        {error && (
-          <motion.div
-            className="text-red-500 text-sm text-center mt-3"
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-          >
-            {error}
-          </motion.div>
-        )}
+          <form className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2" onSubmit={handleSubmit}>
+            {error && <div className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 md:col-span-2">{error}</div>}
 
-        {!emailSent ? (
-          <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-            <InputField label="Full Name" type="text" name="name" value={formData.name} onChange={handleChange} />
-            <InputField label="Email" type="email" name="email" value={formData.email} onChange={handleChange} />
-            <InputField label="Password" type="password" name="password" value={formData.password} onChange={handleChange} />
-            <InputField label="Confirm Password" type="password" name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} />
+            <InputField label="Full Name" type="text" name="name" value={formData.name} onChange={handleChange} required />
+            <InputField label="Email" type="email" name="email" value={formData.email} onChange={handleChange} required />
+            <InputField label="Password" type="password" name="password" value={formData.password} onChange={handleChange} required />
+            <InputField label="Confirm Password" type="password" name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} required />
             <InputField label="Phone Number" type="tel" name="phone" value={formData.phone} onChange={handleChange} pattern="[0-9]{10}" />
             <InputField label="Date of Birth" type="date" name="dob" value={formData.dob} onChange={handleChange} max={new Date().toISOString().split("T")[0]} />
 
             <button
               type="submit"
-              className="w-full py-2 px-4 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition duration-200 flex justify-center items-center"
+              className="rounded-xl bg-gray-900 px-5 py-4 text-lg font-bold text-white transition hover:bg-gray-800 disabled:bg-gray-400 md:col-span-2"
               disabled={isLoading}
             >
-              {isLoading ? <LoadingSpinner /> : "Create Account"}
+              {isLoading ? "Creating account..." : "Create Account"}
             </button>
           </form>
-        ) : (
-          <motion.div className="mt-6 space-y-4">
-            <p className="text-center text-gray-600">We've sent a verification code to</p>
-            <p className="text-center font-medium text-gray-900">{formData.email}</p>
 
-            <motion.div initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.3 }}>
-              <InputField label="Verification Code" type="text" name="otp" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
-            </motion.div>
+          <p className="mt-6 text-center text-gray-600">
+            Already have an account? <Link to="/login" className="font-bold text-indigo-600 hover:text-indigo-700">Sign in</Link>
+          </p>
+        </motion.div>
 
-            <button
-              onClick={handleOtpVerification}
-              className="w-full py-2 px-4 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition duration-200 flex justify-center items-center"
-              disabled={isLoading}
-            >
-              {isLoading ? <LoadingSpinner /> : "Verify Code"}
-            </button>
-          </motion.div>
-        )}
-      </motion.div>
-    </motion.div>
+        <div className="bg-gray-950 p-8 text-white md:p-10">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-teal-300">Your practice archive</p>
+          <h2 className="mt-4 text-4xl font-extrabold tracking-tight">Every interview gets saved with scores.</h2>
+          <p className="mt-5 leading-8 text-gray-300">
+            Build a record of your answers, see where you are improving, and return to recommendations before the real interview.
+          </p>
+          <div className="mt-8 space-y-3">
+            {["Structure", "Relevance", "Technical depth", "Clarity", "Confidence"].map((item) => (
+              <div key={item} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold">
+                {item} scoring
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </main>
   );
 };
 
 const InputField = ({ label, type, name, value, onChange, ...props }) => (
   <div>
-    <label className="block text-sm font-medium text-gray-700">{label}</label>
-    <motion.input
+    <label className="mb-2 block text-sm font-bold text-gray-700">{label}</label>
+    <input
       type={type}
       name={name}
       value={value}
       onChange={onChange}
-      className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-      whileFocus={{ scale: 1.02 }}
+      className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
       {...props}
     />
   </div>
-);
-
-const LoadingSpinner = () => (
-  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
 );
 
 export default Register;

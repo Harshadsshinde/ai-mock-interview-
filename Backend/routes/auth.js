@@ -1,25 +1,20 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
 import User from "../models/User.js";
 import dotenv from "dotenv";
 
-dotenv.config(); // Load environment variables
+dotenv.config();
 
 const router = express.Router();
-const MONGO_URI = 'mongodb+srv://harshad:123478890@cluster0.sboae.mongodb.net/ai_interview?retryWrites=true&w=majority&appName=Cluster0';
-const JWT_SECRET="yourSecretKey123";
 
-// ✅ Connect to MongoDB
-mongoose.connect(MONGO_URI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-})
-.then(() => console.log("✅ MongoDB Connected"))
-.catch((err) => console.error("❌ MongoDB Connection Error:", err));
+const getJwtSecret = () => {
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+  return process.env.JWT_SECRET;
+};
 
-// 📌 Register Route (Generates & Logs OTP, No Email Sending)
 router.post("/register", async (req, res) => {
   const { name, email, password, confirmPassword, phone, dob } = req.body;
 
@@ -31,6 +26,10 @@ router.post("/register", async (req, res) => {
     return res.status(400).json({ msg: "Passwords do not match" });
   }
 
+  if (phone && !/^\d{10}$/.test(phone)) {
+    return res.status(400).json({ msg: "Phone number must contain 10 digits" });
+  }
+
   try {
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -38,34 +37,30 @@ router.post("/register", async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
-    console.log(`🔹 OTP for ${email}: ${otp}`); // ✅ Log OTP in console for debugging
-
     const newUser = new User({
       name,
       email,
       password: hashedPassword,
       phone,
       dob,
-      otp,
-      isVerified: true, // ✅ No verification needed, directly set to verified
+      isVerified: true,
     });
 
     await newUser.save();
-    console.log("✅ User saved successfully");
 
-    // 🔹 Generate JWT Token for Auto Login
-    const token = jwt.sign({ id: newUser._id }, JWT_SECRET, { expiresIn: "1h" });
+    const token = jwt.sign({ id: newUser._id }, getJwtSecret(), { expiresIn: "7d" });
 
-    res.status(201).json({ msg: "Registration successful", token });
+    res.status(201).json({
+      msg: "Registration successful",
+      token,
+      user: { id: newUser._id, name: newUser.name, email: newUser.email },
+    });
   } catch (error) {
-    console.error("❌ Registration error:", error);
+    console.error("Registration error:", error.message);
     res.status(500).json({ msg: "Server error", error: error.message });
   }
 });
 
-// 📌 Login Route
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -75,25 +70,24 @@ router.post("/login", async (req, res) => {
     }
 
     const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ msg: "User not found" });
+    if (!user) return res.status(400).json({ msg: "Invalid credentials" });
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ msg: "Invalid credentials" });
 
-    const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: "1h" });
+    const token = jwt.sign({ id: user._id }, getJwtSecret(), { expiresIn: "7d" });
 
     res.json({
       msg: "Login successful",
       token,
-      user: { name: user.name, email: user.email }, // ✅ Send user data
+      user: { id: user._id, name: user.name, email: user.email },
     });
   } catch (error) {
-    console.error("❌ Login error:", error);
-    res.status(500).json({ msg: "Server error", error });
+    console.error("Login error:", error.message);
+    res.status(500).json({ msg: "Server error", error: error.message });
   }
 });
 
-// 📌 Verify OTP Route (Logs OTP Check)
 router.post("/verify-otp", async (req, res) => {
   const { email, otp } = req.body;
 
@@ -101,17 +95,16 @@ router.post("/verify-otp", async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ msg: "User not found" });
 
-    console.log(`🔍 Checking OTP for ${email}: Entered OTP - ${otp}, Stored OTP - ${user.otp}`);
-
     if (user.otp !== otp) return res.status(400).json({ msg: "Invalid OTP" });
 
     user.isVerified = true;
+    user.otp = undefined;
     await user.save();
 
     res.status(200).json({ msg: "OTP verified successfully!" });
   } catch (error) {
-    console.error("❌ OTP Verification Error:", error);
-    res.status(500).json({ msg: "Server error", error });
+    console.error("OTP verification error:", error.message);
+    res.status(500).json({ msg: "Server error", error: error.message });
   }
 });
 
